@@ -169,6 +169,11 @@
     display:block;margin-top:1px;white-space:nowrap;
     overflow:hidden;text-overflow:ellipsis;
   }
+  .week-range{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);text-align:center;margin-top:2px;font-weight:600;letter-spacing:.3px;}
+  .day-pill .dt{display:block;font-family:var(--font-mono);font-size:10.5px;font-weight:700;color:var(--text-faint);margin-top:1px;}
+  .day-pill.today:not(.active){border-color:var(--gold);}
+  .day-pill.today .dt::before{content:'● ';color:var(--gold);}
+  .day-pill.active .dt{color:#31350D;}
   .day-pill.active{
     background:var(--gold);
     border-color:var(--gold);
@@ -347,6 +352,13 @@
     display:flex;align-items:center;gap:3px;
   }
   .timer-btn:active{background:var(--pine-soft);color:var(--gold-strong);border-color:var(--pine);}
+  .gif-btn{
+    flex-shrink:0;height:36px;padding:0 11px;border-radius:999px;
+    background:var(--surface-3);border:1px solid var(--border);
+    color:var(--gold);font-family:var(--font-mono);font-size:11.5px;font-weight:800;letter-spacing:.5px;
+    display:flex;align-items:center;text-decoration:none;
+  }
+  .gif-btn:active{background:var(--pine-soft);color:var(--gold-strong);border-color:var(--pine);transform:scale(0.96);}
   .yt-btn{
     flex-shrink:0;
     width:36px;height:36px;border-radius:50%;
@@ -694,7 +706,7 @@
     </div>
     <div class="week-stepper" id="weekStepperWrap">
       <button id="weekPrev" aria-label="이전 주">‹</button>
-      <div class="week-label"><span id="weekNum">1</span>주차 <span class="of">/ 12</span></div>
+      <div class="week-label"><span id="weekNum">1</span>주차 <span class="of">/ 12</span><div class="week-range" id="weekRange"></div></div>
       <button id="weekNext" aria-label="다음 주">›</button>
     </div>
     <div class="day-pills" id="dayPills"></div>
@@ -1083,6 +1095,7 @@
   /* ===================== STATE ===================== */
   let state = {
     week: 1,
+    startDate: null,   // 1주차 월요일 (YYYY-MM-DD)
     day: 'tue',
     tab: 'log',
     editMode: false,
@@ -1354,6 +1367,38 @@
     const match = DAYS.find(d => DAY_LABELS[d.code] === todayChar);
     return match ? match.code : DAYS[0].code;
   }
+  /* ===================== 실제 날짜 ===================== */
+  const WD = ['일','월','화','수','목','금','토'];
+  function pad2(n){ return String(n).padStart(2,'0'); }
+  function ymd(d){ return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; }
+  function parseYmd(str){ const [y,m,d] = str.split('-').map(Number); return new Date(y, m-1, d); }
+  function mondayOf(date){
+    const d = new Date(date); d.setHours(0,0,0,0);
+    d.setDate(d.getDate() - ((d.getDay()+6) % 7));
+    return d;
+  }
+  function fmtMD(d){ return `${d.getMonth()+1}/${d.getDate()}`; }
+  function dateFor(week, dayCode){
+    if(!state.startDate) return null;
+    const wd = WD.indexOf(DAY_LABELS[dayCode]);
+    if(wd < 0) return null;
+    const d = parseYmd(state.startDate);
+    d.setDate(d.getDate() + 7*(week-1) + ((wd+6)%7));
+    return d;
+  }
+  function realWeek(){
+    if(!state.startDate) return 1;
+    const today = new Date(); today.setHours(0,0,0,0);
+    const diff = Math.floor((today - parseYmd(state.startDate)) / 86400000);
+    return Math.min(12, Math.max(1, Math.floor(diff/7) + 1));
+  }
+  function isToday(d){
+    if(!d) return false;
+    const t = new Date();
+    return d.getFullYear()===t.getFullYear() && d.getMonth()===t.getMonth() && d.getDate()===t.getDate();
+  }
+  function saveSettings(){ return setJSON('settings', {week: state.week, startDate: state.startDate}); }
+
   let toastTimer;
   function showToast(msg){
     const t = document.getElementById('toast');
@@ -1454,11 +1499,15 @@
   /* ===================== HEADER RENDER ===================== */
   function renderDayPills(){
     const wrap = document.getElementById('dayPills');
-    wrap.innerHTML = DAYS.map(d=>`
-      <button class="day-pill ${d.code===state.day?'active':''}" data-day="${d.code}">
+    wrap.innerHTML = DAYS.map(d=>{
+      const dt = dateFor(state.week, d.code);
+      return `
+      <button class="day-pill ${d.code===state.day?'active':''} ${isToday(dt)?'today':''}" data-day="${d.code}">
         <span class="d">${DAY_LABELS[d.code]}</span>
         <span class="s">${DAY_SUBS[d.code]}</span>
-      </button>`).join('');
+        ${dt ? `<span class="dt">${fmtMD(dt)}</span>` : ''}
+      </button>`;
+    }).join('');
     wrap.querySelectorAll('.day-pill').forEach(btn=>{
       btn.addEventListener('click', ()=>{
         state.day = btn.dataset.day;
@@ -1469,6 +1518,13 @@
   }
   function renderWeekLabel(){
     document.getElementById('weekNum').textContent = state.week;
+    const r = document.getElementById('weekRange');
+    if(state.startDate){
+      const a = parseYmd(state.startDate); a.setDate(a.getDate() + 7*(state.week-1));
+      const b = new Date(a); b.setDate(b.getDate()+6);
+      r.textContent = `${fmtMD(a)} – ${fmtMD(b)}` + (state.week===realWeek() ? ' · 이번 주' : '');
+    } else r.textContent = '';
+    renderDayPills();
   }
 
   /* ===================== LOG PANEL ===================== */
@@ -1494,7 +1550,7 @@
 
     let html = `
       <div class="log-header-row">
-        <div class="section-label">${state.week}주차 · ${DAY_SUBS[state.day]}</div>
+        <div class="section-label">${state.week}주차 · ${DAY_SUBS[state.day]}${dateFor(state.week,state.day) ? ' · ' + fmtMD(dateFor(state.week,state.day)) + '(' + DAY_LABELS[state.day] + ')' : ''}</div>
         <button class="edit-toggle-btn" id="editToggleBtn">✎ 종목 편집</button>
       </div>`;
 
@@ -1938,6 +1994,73 @@
     renderLogPanel();
   }
 
+  const PLANFIT_SLUGS = {
+    '바벨벤치프레스':'bench-press',
+    '인클라인바벨프레스':'incline-bench-press',
+    '체스트프레스머신':'chest-press-machine',
+    '펙덱플라이':'pec-deck-fly',
+    '덤벨벤치프레스':'dumbbell-bench-press',
+    '밴드체스트프레스':'band-chest-press',
+    '푸쉬업':'push-up',
+    '바벨로우':'barbell-row',
+    '랫풀다운':'lat-pulldown',
+    '시티드케이블로우':'seated-cable-row',
+    '어시스트풀업머신':'assisted-pull-up',
+    '원암덤벨로우':'one-arm-dumbbell-row',
+    '밴드로우':'band-row',
+    '풀업':'pull-up',
+    '바벨오버헤드프레스':'overhead-press',
+    '머신숄더프레스':'shoulder-press-machine',
+    '덤벨숄더프레스':'dumbbell-shoulder-press',
+    '덤벨사이드레터럴레이즈':'dumbbell-lateral-raise',
+    '파이크푸쉬업':'pike-push-up',
+    '바벨컬':'barbell-bicep-curl',
+    '케이블트라이셉스푸시다운':'cable-tricep-pushdown',
+    '덤벨컬':'dumbbell-bicep-curl',
+    '덤벨트라이셉스익스텐션':'dumbbell-tricep-extension',
+    '밴드컬':'band-bicep-curl',
+    '딥스':'dips',
+    '벤치딥스':'bench-dips',
+    '바벨스쿼트':'barbell-squat',
+    '레그프레스':'leg-press',
+    '레그익스텐션':'leg-extension',
+    '스미스머신스쿼트':'smith-machine-squat',
+    '덤벨스쿼트':'dumbbell-squat',
+    '밴드스쿼트':'band-squat',
+    '런지':'lunge',
+    '바벨데드리프트':'deadlift',
+    '루마니안데드리프트':'romanian-deadlift',
+    '덤벨루마니안데드리프트':'dumbbell-romanian-deadlift',
+    '바벨힙쓰러스트':'barbell-hip-thrust',
+    '힙어브덕션머신':'hip-abduction-machine',
+    '덤벨힙쓰러스트':'dumbbell-hip-thrust',
+    '바벨카프레이즈':'barbell-calf-raise',
+    '스탠딩카프레이즈머신':'standing-calf-raise-machine',
+    '케이블크런치':'cable-crunch',
+    '싯업':'sit-up',
+    '크런치':'crunch',
+    '플랭크':'plank',
+    '사이드플랭크':'side-plank',
+    '행잉레그레이즈':'hanging-leg-raise',
+    '행잉니레이즈':'haining-knee-raise',
+    '레그레이즈':'leg-raise',
+    '리버스크런치':'reverse-crunch',
+    '로잉머신':'rowing-machine',
+    '빠르게걷기':'walking',
+    '마운틴클라이머':'mountain-climber',
+    '버피':'burpee',
+    '점핑잭':'jumping-jack',
+    '줄넘기':'jump-rope',
+    '계단오르기':'climbing-stairs',
+    '클램쉘(밴드)':'clamshell',
+    '로만체어백익스텐션':'back-extension'
+  };
+  function gifUrl(name){
+    const slug = PLANFIT_SLUGS[String(name).replace(/\s+/g,'')];
+    if(slug) return {url:`https://planfit.ai/ko/exercise/${slug}`, exact:true};
+    return {url:`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(name + ' 운동 gif')}`, exact:false};
+  }
+
   function renderExerciseCard(ex, vals){
     const plates = Array.from({length:ex.sets}).map((_,i)=>{
       const v = vals[i] || {};
@@ -1989,6 +2112,7 @@
         </div>
         <div class="ex-head-actions">
           <button class="timer-btn" data-seconds="90" aria-label="휴식 타이머 90초">⏱ 90</button>
+          <a class="gif-btn" href="${gifUrl(ex.name).url}" target="_blank" rel="noopener" aria-label="${ex.name} 동작 GIF 보기">GIF</a>
           <a class="yt-btn" href="https://www.youtube.com/results?search_query=${ytQuery}" target="_blank" rel="noopener" aria-label="${ex.name} 영상 검색">
             <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
           </a>
@@ -2419,6 +2543,15 @@
       <div class="section-label">지난 시즌 기록</div>
       <div id="archiveListWrap"><div class="loading-wrap"><div class="spin"></div> 불러오는 중</div></div>
 
+      <div class="section-label">프로그램 일정</div>
+      <div style="font-size:11.5px;color:var(--text-faint);line-height:1.5;margin-bottom:10px;">
+        1주차가 시작된 날짜를 정하면 주차와 요일에 실제 날짜가 표시되고, 앱을 열 때마다 이번 주차로 자동 이동해요. (선택한 날짜가 속한 주의 월요일이 1주차 시작이 돼요)
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input type="date" id="startDateInput" value="${state.startDate || ''}" style="flex:1;padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:14px;">
+        <button class="btn" id="saveStartBtn" style="width:auto;padding:12px 18px;margin-top:0;">저장</button>
+      </div>
+
       <div class="section-label">계정 · 동기화</div>
       <div style="font-size:11.5px;color:var(--text-faint);line-height:1.5;margin-bottom:10px;">
         ${cloud.on ? '구글 계정에 자동 저장 중이에요 (' + (cloud.user.email||'') + ')' : '구글 로그인을 하면 기록이 계정에 저장되어 어느 기기에서든 이어집니다.'}
@@ -2458,6 +2591,16 @@
     document.getElementById('saveBodyBtn').addEventListener('click', saveBodyMetrics);
     document.getElementById('exportBtn').addEventListener('click', exportCSV);
     document.getElementById('acctOpenBtn').addEventListener('click', openAcctModal);
+    document.getElementById('saveStartBtn').addEventListener('click', async ()=>{
+      const v = document.getElementById('startDateInput').value;
+      if(!v){ showToast('날짜를 선택해주세요'); return; }
+      state.startDate = ymd(mondayOf(parseYmd(v)));
+      state.week = realWeek();
+      await saveSettings();
+      renderWeekLabel();
+      showToast(`1주차 시작: ${fmtMD(parseYmd(state.startDate))}(월)`);
+      renderBodyPanel();
+    });
     document.getElementById('backupBtn').addEventListener('click', backupAllData);
     document.getElementById('restoreBtn').addEventListener('click', ()=>{
       document.getElementById('restoreFileInput').click();
@@ -2871,7 +3014,8 @@
     await Promise.all(deletions);
 
     state.week = 1;
-    await setJSON('settings', {week: 1});
+    state.startDate = ymd(mondayOf(new Date()));
+    await saveSettings();
     showToast('새 시즌 시작!');
     renderWeekLabel();
     renderBodyPanel();
@@ -2931,6 +3075,13 @@
       getJSON('workoutConfig')
     ]);
     if(settings && settings.week) state.week = settings.week;
+    if(settings && settings.startDate){
+      state.startDate = settings.startDate;
+    } else {
+      state.startDate = ymd(mondayOf(new Date()));   // 처음엔 이번 주 월요일을 1주차 시작으로
+    }
+    state.week = realWeek();                          // 실제 날짜 기준 이번 주차로 자동 이동
+    saveSettings();
 
     if(config && config.exercises && config.subs){
       EXERCISES = migrateExercisesFormat(config.exercises);
@@ -2951,14 +3102,14 @@
     document.getElementById('weekPrev').addEventListener('click', async ()=>{
       state.week = Math.max(1, state.week-1);
       renderWeekLabel();
-      await setJSON('settings', {week: state.week});
+      await saveSettings();
       if(state.tab==='log') renderLogPanel();
       if(state.tab==='body') renderBodyPanel();
     });
     document.getElementById('weekNext').addEventListener('click', async ()=>{
       state.week = Math.min(12, state.week+1);
       renderWeekLabel();
-      await setJSON('settings', {week: state.week});
+      await saveSettings();
       if(state.tab==='log') renderLogPanel();
       if(state.tab==='body') renderBodyPanel();
     });
